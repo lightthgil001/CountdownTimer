@@ -1,0 +1,1698 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#f5f7fa" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>倒數計時器</title>
+  <meta name="description" content="精準倒數計時器，支援 hh:mm:ss:ms 數位顯示與 0° 起終點對齊的圓形指針倒數模式。" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --background: #f5f7fa;
+      --content: #ffffff;
+      --card: #ffffff;
+      --card-border: #e5e7eb;
+      --border: #d1d5db;
+      --foreground: #111827;
+      --muted-foreground: #6b7280;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --secondary: #eef1f5;
+      --secondary-foreground: #1f2937;
+      --warning: #d97706;
+      --error: #dc2626;
+      --success: #16a34a;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0f1115;
+        --content: #161920;
+        --card: #161920;
+        --card-border: #262b36;
+        --border: #323947;
+        --foreground: #f3f4f6;
+        --muted-foreground: #9ca3af;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --secondary: #1f242e;
+        --secondary-foreground: #e5e7eb;
+        --warning: #f59e0b;
+        --error: #ef4444;
+        --success: #22c55e;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", "Helvetica Neue", Arial, sans-serif;
+      font-variant-numeric: tabular-nums;
+      -webkit-tap-highlight-color: transparent;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      padding-left: env(safe-area-inset-left, 0px);
+      padding-right: env(safe-area-inset-right, 0px);
+      margin: 0;
+    }
+
+    .mono-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .digital-readout {
+      font-size: clamp(1.9rem, 9.2vw, 3.6rem);
+      line-height: 1.05;
+    }
+
+    .digital-ms {
+      font-size: clamp(1.35rem, 6.2vw, 2.55rem);
+      line-height: 1.05;
+    }
+
+    .digital-colon {
+      font-size: clamp(1.5rem, 7vw, 2.9rem);
+      line-height: 1;
+      opacity: 0.45;
+      transform: translateY(-0.08em);
+    }
+
+    .dial-readout {
+      font-size: clamp(1.35rem, 5.2vw, 1.8rem);
+      line-height: 1.15;
+    }
+
+    .time-input {
+      appearance: textfield;
+      -moz-appearance: textfield;
+    }
+
+    .time-input::-webkit-outer-spin-button,
+    .time-input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .mode-btn[aria-selected="true"] {
+      background-color: var(--card);
+      color: var(--foreground);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    }
+
+    .mode-btn[aria-selected="false"] {
+      color: var(--muted-foreground);
+    }
+
+    .dir-btn[aria-pressed="true"] {
+      background-color: var(--primary);
+      color: var(--primary-foreground);
+    }
+
+    .dir-btn[aria-pressed="false"] {
+      color: var(--muted-foreground);
+    }
+
+    .metric-btn[aria-pressed="true"] {
+      background-color: var(--card);
+      color: var(--foreground);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+    }
+
+    .metric-btn[aria-pressed="false"] {
+      color: var(--muted-foreground);
+    }
+
+    .div-chip-active {
+      border-color: var(--primary) !important;
+      color: var(--primary) !important;
+      background-color: color-mix(in srgb, var(--primary) 10%, var(--card)) !important;
+      font-weight: 600;
+    }
+
+    .readout-interactive {
+      cursor: pointer;
+      border-radius: 0.75rem;
+      transition: background-color 0.15s ease, transform 0.12s ease;
+    }
+
+    .readout-interactive:hover {
+      background-color: color-mix(in srgb, var(--secondary) 70%, transparent);
+    }
+
+    .readout-interactive:active {
+      transform: scale(0.985);
+    }
+
+    .readout-interactive:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    @keyframes readout-pop {
+      0% {
+        opacity: 0.35;
+        transform: translateY(3px);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .readout-swap {
+      animation: readout-pop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes finish-pulse {
+      0% {
+        transform: scale(0.96);
+        opacity: 0.65;
+      }
+      70% {
+        transform: scale(1.06);
+        opacity: 0;
+      }
+      100% {
+        transform: scale(1.06);
+        opacity: 0;
+      }
+    }
+
+    .finish-ring-animate {
+      transform-box: view-box;
+      transform-origin: 200px 200px;
+      animation: finish-pulse 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+
+    @keyframes flash-text {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+
+    .finished-blink {
+      animation: flash-text 1.2s ease-in-out infinite;
+    }
+
+    .btn-press {
+      transition: transform 0.1s ease, opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-press:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    .soft-divider {
+      border-color: var(--card-border);
+    }
+
+    .preset-active {
+      border-color: var(--primary) !important;
+      color: var(--primary) !important;
+      font-weight: 600;
+    }
+
+    /* Subtle tactile surface for dial face */
+    .dial-face {
+      filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.08));
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .finish-ring-animate,
+      .finished-blink,
+      .readout-swap {
+        animation: none;
+      }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-full">
+  <main class="max-w-xl mx-auto px-4 py-5 sm:py-8 space-y-4">
+
+    <!-- Header & Display Mode Switch -->
+    <header class="space-y-3">
+      <div class="flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h1 class="text-lg sm:text-xl font-semibold tracking-tight text-[var(--foreground)]">倒數計時器</h1>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">精準毫秒計時 · 0° 起終點指針</p>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <span
+            id="status-badge"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--secondary)] text-[var(--muted-foreground)] border border-[var(--card-border)]"
+            role="status"
+            aria-live="polite"
+          >
+            <span id="status-dot" class="w-1.5 h-1.5 rounded-full bg-[var(--muted-foreground)]"></span>
+            <span id="status-text">待機中</span>
+          </span>
+
+          <button
+            id="sound-toggle"
+            type="button"
+            class="btn-press inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:opacity-85"
+            aria-label="切換完成提示音效"
+            aria-pressed="true"
+            title="提示音效：開啟"
+          >
+            <svg id="sound-on-icon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <svg id="sound-off-icon" class="w-4 h-4 hidden opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <line x1="23" y1="9" x2="17" y2="15"></line>
+              <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Segmented Mode Selector -->
+      <div
+        class="grid grid-cols-2 p-1 rounded-xl bg-[var(--secondary)] border border-[var(--card-border)] gap-1"
+        role="tablist"
+        aria-label="顯示模式切換"
+      >
+        <button
+          id="mode-digital-btn"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="panel-digital"
+          class="mode-btn btn-press py-2 px-3 rounded-lg text-xs sm:text-sm font-medium flex items-center justify-center gap-1.5 whitespace-nowrap"
+        >
+          <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="6" width="20" height="12" rx="2"></rect>
+            <path d="M7 12h.01M12 12h.01M17 12h.01"></path>
+          </svg>
+          <span>hh:mm:ss:ms</span>
+        </button>
+
+        <button
+          id="mode-dial-btn"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-dial"
+          class="mode-btn btn-press py-2 px-3 rounded-lg text-xs sm:text-sm font-medium flex items-center justify-center gap-1.5 whitespace-nowrap"
+        >
+          <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <polyline points="12 7 12 12 15.5 14"></polyline>
+          </svg>
+          <span>圓形指針</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Timer Display Card -->
+    <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-5 sm:p-7 space-y-5">
+
+      <!-- Shared Remaining / Elapsed Time Interactive Toggle -->
+      <div class="flex items-center justify-center">
+        <div
+          class="inline-flex items-center p-1 rounded-xl bg-[var(--secondary)] border border-[var(--card-border)] gap-1 text-xs"
+          role="group"
+          aria-label="切換顯示剩餘時間或已計時時間"
+        >
+          <button
+            id="metric-remaining-btn"
+            type="button"
+            aria-pressed="true"
+            class="metric-btn btn-press px-3 py-1.5 rounded-lg font-medium whitespace-nowrap"
+          >
+            剩餘時間
+          </button>
+          <button
+            id="metric-elapsed-btn"
+            type="button"
+            aria-pressed="false"
+            class="metric-btn btn-press px-3 py-1.5 rounded-lg font-medium whitespace-nowrap"
+          >
+            已計時時間
+          </button>
+        </div>
+      </div>
+
+      <!-- Mode 1: Standard Digital hh:mm:ss:ms -->
+      <div id="panel-digital" role="tabpanel" aria-labelledby="mode-digital-btn" class="space-y-5">
+        <div class="py-3 sm:py-6 text-center">
+          <div
+            id="digital-display"
+            class="readout-interactive inline-flex flex-col items-center px-3 py-3 max-w-full"
+            role="button"
+            tabindex="0"
+            title="點擊切換剩餘／已計時時間"
+            aria-label="剩餘時間，點擊切換為已計時時間"
+          >
+            <div class="flex items-baseline justify-center gap-0.5 sm:gap-1 mono-num font-semibold">
+              <div class="flex flex-col items-center min-w-[2.1ch]">
+                <span id="dig-hh" class="digital-readout text-[var(--foreground)]">00</span>
+                <span class="text-xs font-sans font-normal text-[var(--muted-foreground)] mt-2 tracking-wider">時</span>
+              </div>
+              <span class="digital-colon text-[var(--muted-foreground)]">:</span>
+              <div class="flex flex-col items-center min-w-[2.1ch]">
+                <span id="dig-mm" class="digital-readout text-[var(--foreground)]">01</span>
+                <span class="text-xs font-sans font-normal text-[var(--muted-foreground)] mt-2 tracking-wider">分</span>
+              </div>
+              <span class="digital-colon text-[var(--muted-foreground)]">:</span>
+              <div class="flex flex-col items-center min-w-[2.1ch]">
+                <span id="dig-ss" class="digital-readout text-[var(--foreground)]">00</span>
+                <span class="text-xs font-sans font-normal text-[var(--muted-foreground)] mt-2 tracking-wider">秒</span>
+              </div>
+              <span class="digital-colon text-[var(--muted-foreground)]">:</span>
+              <div class="flex flex-col items-center min-w-[3.1ch]">
+                <span id="dig-ms" class="digital-ms text-[var(--primary)]">000</span>
+                <span class="text-xs font-sans font-normal text-[var(--muted-foreground)] mt-2 tracking-wider">毫秒</span>
+              </div>
+            </div>
+            <span id="digital-swap-hint" class="inline-flex items-center gap-1 text-xs text-[var(--muted-foreground)] mt-3">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="17 1 21 5 17 9"></polyline>
+                <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+                <polyline points="7 23 3 19 7 15"></polyline>
+                <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+              </svg>
+              <span id="digital-metric-hint">顯示：剩餘時間（點擊切換）</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Subtle linear progress bar -->
+        <div class="space-y-2">
+          <div class="h-2 w-full rounded-full bg-[var(--secondary)] overflow-hidden">
+            <div
+              id="linear-progress"
+              class="h-full rounded-full"
+              style="width: 100%; background-color: var(--primary);"
+            ></div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)] mono-num">
+            <span><span id="digital-pct-label">剩餘</span> <strong id="digital-pct" class="text-[var(--foreground)] font-medium">100.0%</strong></span>
+            <span><span id="digital-alt-label">已計時</span> <span id="digital-alt-time">00:00:00:000</span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode 2: Circular Pointer Countdown -->
+      <div id="panel-dial" role="tabpanel" aria-labelledby="mode-dial-btn" class="hidden space-y-4">
+        <div class="flex flex-col items-center gap-3">
+          <div class="w-full max-w-[320px] aspect-square relative flex items-center justify-center">
+            <svg
+              id="countdown-svg"
+              viewBox="0 0 400 400"
+              class="w-full h-full dial-face overflow-visible"
+              role="img"
+              aria-label="圓形指針倒數計時錶盤，0 度位於正上方起終點"
+            >
+              <!-- Optional completion pulse ring -->
+              <circle
+                id="finish-pulse-ring"
+                cx="200"
+                cy="200"
+                r="134"
+                fill="none"
+                stroke="var(--error)"
+                stroke-width="3"
+                class="hidden"
+              />
+
+              <!-- Dial outer bezel ring -->
+              <circle
+                cx="200"
+                cy="200"
+                r="160"
+                fill="var(--background)"
+                stroke="var(--card-border)"
+                stroke-width="1.5"
+              />
+
+              <!-- Elapsed track ring -->
+              <circle
+                cx="200"
+                cy="200"
+                r="130"
+                fill="none"
+                stroke="var(--secondary)"
+                stroke-width="14"
+              />
+
+              <!-- Subtle inner dial plate -->
+              <circle
+                cx="200"
+                cy="200"
+                r="123"
+                fill="var(--card)"
+                stroke="var(--card-border)"
+                stroke-width="1"
+              />
+
+              <!-- Remaining sector pie wedge fill (exact geometry updated in JS) -->
+              <circle
+                id="remaining-wedge-full"
+                cx="200"
+                cy="200"
+                r="123"
+                fill="var(--primary)"
+                fill-opacity="0.14"
+              />
+              <path
+                id="remaining-wedge-path"
+                d=""
+                fill="var(--primary)"
+                fill-opacity="0.14"
+                class="hidden"
+              />
+
+              <!-- Subtle radial division guide lines (shown when divisions <= 24) -->
+              <g id="dial-sector-guides"></g>
+
+              <!-- Remaining / elapsed outer arc (rotated -90deg so dashoffset=0 starts at exact 12 o'clock / 0°) -->
+              <circle
+                id="remaining-arc"
+                cx="200"
+                cy="200"
+                r="130"
+                fill="none"
+                stroke="var(--primary)"
+                stroke-width="14"
+                stroke-linecap="butt"
+                transform="rotate(-90 200 200)"
+              />
+
+              <!-- Crisp outer-ring segment dividers (cuts outer arc into N equal cells) -->
+              <g id="dial-arc-cuts"></g>
+
+              <!-- Configurable precision tick marks generated via JS -->
+              <g id="dial-ticks"></g>
+
+              <!-- Degree cardinal labels -->
+              <text
+                x="200"
+                y="22"
+                text-anchor="middle"
+                dominant-baseline="central"
+                fill="var(--primary)"
+                font-size="15"
+                font-weight="700"
+                class="mono-num"
+              >0°</text>
+              <text
+                x="378"
+                y="200"
+                text-anchor="middle"
+                dominant-baseline="central"
+                fill="var(--muted-foreground)"
+                font-size="14"
+                font-weight="500"
+                class="mono-num"
+              >90°</text>
+              <text
+                x="200"
+                y="380"
+                text-anchor="middle"
+                dominant-baseline="central"
+                fill="var(--muted-foreground)"
+                font-size="14"
+                font-weight="500"
+                class="mono-num"
+              >180°</text>
+              <text
+                x="22"
+                y="200"
+                text-anchor="middle"
+                dominant-baseline="central"
+                fill="var(--muted-foreground)"
+                font-size="14"
+                font-weight="500"
+                class="mono-num"
+              >270°</text>
+
+              <!-- Exact 0° Start / Finish reference line (hairline at 12 o'clock) -->
+              <line
+                x1="200"
+                y1="62"
+                x2="200"
+                y2="200"
+                stroke="var(--card-border)"
+                stroke-width="1"
+                stroke-dasharray="3 3"
+              />
+
+              <!-- Precision 0° index triangle at top (12 o'clock) -->
+              <polygon
+                id="zero-marker"
+                points="200,59 193,44 207,44"
+                fill="var(--primary)"
+              />
+
+              <!-- Remaining percentage subtle badge inside lower inner plate? No, keep face uncluttered! -->
+
+              <!-- Precision chronograph pointer needle (0° = straight up at 12 o'clock) -->
+              <g id="dial-pointer" transform="rotate(0 200 200)">
+                <!-- Subtle drop shadow line -->
+                <polygon
+                  points="199.1,63 200.9,63 203.8,224 196.2,224"
+                  fill="rgba(0,0,0,0.12)"
+                  transform="translate(0, 1.5)"
+                />
+                <!-- Main tapered needle -->
+                <polygon
+                  id="pointer-body"
+                  points="199.1,62 200.9,62 203.8,224 196.2,224"
+                  fill="var(--foreground)"
+                />
+                <!-- Accent precision tip aligned exactly to 0° index -->
+                <polygon
+                  id="pointer-tip"
+                  points="199.2,62 200.8,62 201.8,84 198.2,84"
+                  fill="var(--primary)"
+                />
+                <!-- Counterweight disc -->
+                <circle
+                  cx="200"
+                  cy="225"
+                  r="5"
+                  fill="var(--foreground)"
+                />
+              </g>
+
+              <!-- Center hub cap -->
+              <circle cx="200" cy="200" r="10.5" fill="var(--card)" stroke="var(--foreground)" stroke-width="2.5" />
+              <circle id="center-dot" cx="200" cy="200" r="3.5" fill="var(--primary)" />
+            </svg>
+          </div>
+
+          <!-- Remaining / Elapsed Time & Exact Angle Readout below dial (never occluded by needle) -->
+          <div class="w-full text-center space-y-2">
+            <div
+              class="readout-interactive inline-flex flex-col items-center px-3 py-1.5"
+              id="dial-remaining"
+              role="button"
+              tabindex="0"
+              title="點擊切換剩餘／已計時時間"
+              aria-label="剩餘時間，點擊切換為已計時時間"
+            >
+              <div class="mono-num font-semibold text-[var(--foreground)] dial-readout">
+                <span id="dial-hms">00:01:00</span><span id="dial-ms" class="text-[var(--primary)] text-[0.78em]">:000</span>
+              </div>
+              <span class="inline-flex items-center gap-1 text-xs text-[var(--muted-foreground)] mt-0.5">
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="17 1 21 5 17 9"></polyline>
+                  <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+                  <polyline points="7 23 3 19 7 15"></polyline>
+                  <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+                </svg>
+                <span id="dial-metric-hint">顯示：剩餘時間（點擊切換）</span>
+              </span>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)] mono-num">
+              <span>指針角度 <strong id="dial-angle" class="text-[var(--foreground)] font-semibold">0.0°</strong></span>
+              <span><span id="dial-pct-label">剩餘</span> <strong id="dial-pct" class="text-[var(--foreground)] font-semibold">100.0%</strong></span>
+              <span><span id="dial-alt-label">已計時</span> <strong id="dial-alt-time" class="text-[var(--foreground)] font-medium">00:00:00</strong></span>
+            </div>
+          </div>
+
+          <!-- Dial Controls: Direction & Division Count -->
+          <div class="w-full pt-3 border-t soft-divider space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-medium text-[var(--muted-foreground)]">指針方向</span>
+              <div class="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--secondary)] border border-[var(--card-border)] text-xs" role="group" aria-label="指針倒數方向">
+                <button
+                  id="dir-cw-btn"
+                  type="button"
+                  aria-pressed="true"
+                  class="dir-btn btn-press px-2.5 py-1 rounded-md font-medium whitespace-nowrap"
+                >
+                  順時針倒數
+                </button>
+                <button
+                  id="dir-ccw-btn"
+                  type="button"
+                  aria-pressed="false"
+                  class="dir-btn btn-press px-2.5 py-1 rounded-md font-medium whitespace-nowrap"
+                >
+                  逆時針收合
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label for="input-divisions" class="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
+                  <span>外圈分格</span>
+                  <span id="divisions-info" class="mono-num text-xs text-[var(--muted-foreground)] opacity-85">每格 6° · 1 秒</span>
+                </label>
+
+                <div class="inline-flex items-center gap-1">
+                  <button
+                    id="div-dec-btn"
+                    type="button"
+                    class="btn-press w-7 h-7 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] text-sm font-medium flex items-center justify-center hover:opacity-80"
+                    aria-label="減少格數"
+                  >−</button>
+                  <input
+                    id="input-divisions"
+                    type="number"
+                    inputmode="numeric"
+                    min="2"
+                    max="120"
+                    step="1"
+                    value="60"
+                    class="time-input mono-num w-14 h-7 text-center text-xs font-semibold rounded-md bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
+                    aria-label="自訂分格數量（2 到 120）"
+                  />
+                  <button
+                    id="div-inc-btn"
+                    type="button"
+                    class="btn-press w-7 h-7 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] text-sm font-medium flex items-center justify-center hover:opacity-80"
+                    aria-label="增加格數"
+                  >+</button>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="快速設定分格數">
+                <button type="button" data-divisions="4" class="div-chip btn-press px-2.5 py-1 rounded-md text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80 mono-num">4 格</button>
+                <button type="button" data-divisions="8" class="div-chip btn-press px-2.5 py-1 rounded-md text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80 mono-num">8 格</button>
+                <button type="button" data-divisions="12" class="div-chip btn-press px-2.5 py-1 rounded-md text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80 mono-num">12 格</button>
+                <button type="button" data-divisions="20" class="div-chip btn-press px-2.5 py-1 rounded-md text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80 mono-num">20 格</button>
+                <button type="button" data-divisions="30" class="div-chip btn-press px-2.5 py-1 rounded-md text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80 mono-num">30 格</button>
+                <button type="button" data-divisions="60" class="div-chip btn-press px-2.5 py-1 rounded-md text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80 mono-num">60 格</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Primary Transport Controls -->
+      <div class="flex items-center gap-2.5 pt-2 border-t soft-divider">
+        <button
+          id="start-pause-btn"
+          type="button"
+          class="btn-press flex-1 py-3 px-4 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold text-sm sm:text-base flex items-center justify-center gap-2 hover:opacity-90"
+        >
+          <svg id="play-icon" class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+            <polygon points="6 4 20 12 6 20 6 4"></polygon>
+          </svg>
+          <svg id="pause-icon" class="w-4 h-4 fill-current hidden" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+            <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+          </svg>
+          <span id="start-pause-label">開始</span>
+        </button>
+
+        <button
+          id="reset-btn"
+          type="button"
+          class="btn-press py-3 px-5 rounded-xl bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] font-medium text-sm sm:text-base flex items-center justify-center gap-1.5 hover:opacity-85 disabled:opacity-45"
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+          <span>重設</span>
+        </button>
+      </div>
+
+      <!-- Inline validation / alert notice -->
+      <p id="notice-text" class="hidden text-center text-xs text-[var(--error)] font-medium"></p>
+    </section>
+
+    <!-- Time Setting Card -->
+    <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold text-[var(--foreground)]">設定倒數時間</h2>
+        <span id="setting-lock-hint" class="text-xs text-[var(--muted-foreground)] hidden">暫停後可修改時間</span>
+        <span id="setting-shortcut-hint" class="text-xs text-[var(--muted-foreground)] hidden sm:inline">快捷鍵：Space 開始/暫停 · T 切換剩餘/已計時 · R 重設</span>
+      </div>
+
+      <!-- H / M / S / MS Inputs -->
+      <div class="grid grid-cols-4 gap-2 sm:gap-3">
+        <label class="flex flex-col gap-1 min-w-0">
+          <span class="text-xs text-[var(--muted-foreground)] text-center">時 (hh)</span>
+          <input
+            id="input-hh"
+            type="number"
+            inputmode="numeric"
+            min="0"
+            max="99"
+            value="0"
+            class="time-input mono-num w-full text-center text-base sm:text-lg font-semibold py-2 px-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] disabled:opacity-50"
+            aria-label="小時"
+          />
+        </label>
+
+        <label class="flex flex-col gap-1 min-w-0">
+          <span class="text-xs text-[var(--muted-foreground)] text-center">分 (mm)</span>
+          <input
+            id="input-mm"
+            type="number"
+            inputmode="numeric"
+            min="0"
+            max="59"
+            value="1"
+            class="time-input mono-num w-full text-center text-base sm:text-lg font-semibold py-2 px-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] disabled:opacity-50"
+            aria-label="分鐘"
+          />
+        </label>
+
+        <label class="flex flex-col gap-1 min-w-0">
+          <span class="text-xs text-[var(--muted-foreground)] text-center">秒 (ss)</span>
+          <input
+            id="input-ss"
+            type="number"
+            inputmode="numeric"
+            min="0"
+            max="59"
+            value="0"
+            class="time-input mono-num w-full text-center text-base sm:text-lg font-semibold py-2 px-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] disabled:opacity-50"
+            aria-label="秒"
+          />
+        </label>
+
+        <label class="flex flex-col gap-1 min-w-0">
+          <span class="text-xs text-[var(--muted-foreground)] text-center">毫秒 (ms)</span>
+          <input
+            id="input-ms"
+            type="number"
+            inputmode="numeric"
+            min="0"
+            max="999"
+            step="10"
+            value="0"
+            class="time-input mono-num w-full text-center text-base sm:text-lg font-semibold py-2 px-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] disabled:opacity-50"
+            aria-label="毫秒"
+          />
+        </label>
+      </div>
+
+      <!-- Quick Presets -->
+      <div class="flex flex-wrap gap-1.5" role="group" aria-label="快速設定時間">
+        <button type="button" data-preset="10000" class="preset-btn btn-press px-2.5 py-1.5 rounded-lg text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80">10 秒</button>
+        <button type="button" data-preset="30000" class="preset-btn btn-press px-2.5 py-1.5 rounded-lg text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80">30 秒</button>
+        <button type="button" data-preset="60000" class="preset-btn btn-press px-2.5 py-1.5 rounded-lg text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80">1 分鐘</button>
+        <button type="button" data-preset="180000" class="preset-btn btn-press px-2.5 py-1.5 rounded-lg text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80">3 分鐘</button>
+        <button type="button" data-preset="300000" class="preset-btn btn-press px-2.5 py-1.5 rounded-lg text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80">5 分鐘</button>
+        <button type="button" data-preset="600000" class="preset-btn btn-press px-2.5 py-1.5 rounded-lg text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80">10 分鐘</button>
+        <button type="button" data-preset="1500000" class="preset-btn btn-press px-2.5 py-1.5 rounded-lg text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-80">25 分鐘</button>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const STORAGE_KEY = 'countdown_timer_state_v1';
+      const MAX_TOTAL_MS = (99 * 3600 + 59 * 60 + 59) * 1000 + 999;
+      const ARC_RADIUS = 130;
+      const WEDGE_RADIUS = 123;
+      const CIRCUMFERENCE = 2 * Math.PI * ARC_RADIUS;
+      const CX = 200;
+      const CY = 200;
+
+      const MIN_DIVISIONS = 2;
+      const MAX_DIVISIONS = 120;
+
+      // State
+      const state = {
+        totalMs: 60000,
+        remainingMs: 60000,
+        status: 'idle', // 'idle' | 'running' | 'paused' | 'finished'
+        mode: 'digital', // 'digital' | 'dial'
+        timeDisplay: 'remaining', // 'remaining' | 'elapsed'
+        direction: 'cw', // 'cw' (clockwise sweep) | 'ccw' (counter-clockwise shrinking wedge)
+        divisions: 60,
+        soundEnabled: true,
+        endTimestamp: 0,
+        rafId: null,
+        audioCtx: null,
+      };
+
+      // DOM elements
+      const el = {
+        modeDigitalBtn: document.getElementById('mode-digital-btn'),
+        modeDialBtn: document.getElementById('mode-dial-btn'),
+        panelDigital: document.getElementById('panel-digital'),
+        panelDial: document.getElementById('panel-dial'),
+
+        metricRemainingBtn: document.getElementById('metric-remaining-btn'),
+        metricElapsedBtn: document.getElementById('metric-elapsed-btn'),
+
+        digHh: document.getElementById('dig-hh'),
+        digMm: document.getElementById('dig-mm'),
+        digSs: document.getElementById('dig-ss'),
+        digMs: document.getElementById('dig-ms'),
+        digitalDisplay: document.getElementById('digital-display'),
+        digitalMetricHint: document.getElementById('digital-metric-hint'),
+        linearProgress: document.getElementById('linear-progress'),
+        digitalPctLabel: document.getElementById('digital-pct-label'),
+        digitalPct: document.getElementById('digital-pct'),
+        digitalAltLabel: document.getElementById('digital-alt-label'),
+        digitalAltTime: document.getElementById('digital-alt-time'),
+
+        dialSectorGuides: document.getElementById('dial-sector-guides'),
+        dialArcCuts: document.getElementById('dial-arc-cuts'),
+        dialTicks: document.getElementById('dial-ticks'),
+        remainingArc: document.getElementById('remaining-arc'),
+        remainingWedgeFull: document.getElementById('remaining-wedge-full'),
+        remainingWedgePath: document.getElementById('remaining-wedge-path'),
+        dialPointer: document.getElementById('dial-pointer'),
+        pointerTip: document.getElementById('pointer-tip'),
+        zeroMarker: document.getElementById('zero-marker'),
+        centerDot: document.getElementById('center-dot'),
+        finishPulseRing: document.getElementById('finish-pulse-ring'),
+        dialRemaining: document.getElementById('dial-remaining'),
+        dialHms: document.getElementById('dial-hms'),
+        dialMs: document.getElementById('dial-ms'),
+        dialMetricHint: document.getElementById('dial-metric-hint'),
+        dialAngle: document.getElementById('dial-angle'),
+        dialPctLabel: document.getElementById('dial-pct-label'),
+        dialPct: document.getElementById('dial-pct'),
+        dialAltLabel: document.getElementById('dial-alt-label'),
+        dialAltTime: document.getElementById('dial-alt-time'),
+
+        dirCwBtn: document.getElementById('dir-cw-btn'),
+        dirCcwBtn: document.getElementById('dir-ccw-btn'),
+
+        inputDivisions: document.getElementById('input-divisions'),
+        divDecBtn: document.getElementById('div-dec-btn'),
+        divIncBtn: document.getElementById('div-inc-btn'),
+        divisionsInfo: document.getElementById('divisions-info'),
+        divChips: Array.from(document.querySelectorAll('.div-chip')),
+
+        startPauseBtn: document.getElementById('start-pause-btn'),
+        startPauseLabel: document.getElementById('start-pause-label'),
+        playIcon: document.getElementById('play-icon'),
+        pauseIcon: document.getElementById('pause-icon'),
+        resetBtn: document.getElementById('reset-btn'),
+
+        statusBadge: document.getElementById('status-badge'),
+        statusDot: document.getElementById('status-dot'),
+        statusText: document.getElementById('status-text'),
+
+        soundToggle: document.getElementById('sound-toggle'),
+        soundOnIcon: document.getElementById('sound-on-icon'),
+        soundOffIcon: document.getElementById('sound-off-icon'),
+
+        inputHh: document.getElementById('input-hh'),
+        inputMm: document.getElementById('input-mm'),
+        inputSs: document.getElementById('input-ss'),
+        inputMs: document.getElementById('input-ms'),
+        settingLockHint: document.getElementById('setting-lock-hint'),
+        settingShortcutHint: document.getElementById('setting-shortcut-hint'),
+        presetBtns: Array.from(document.querySelectorAll('.preset-btn')),
+        noticeText: document.getElementById('notice-text'),
+      };
+
+      function clampDivisions(n) {
+        const parsed = Math.round(Number(n));
+        if (!Number.isFinite(parsed)) return 60;
+        return Math.min(MAX_DIVISIONS, Math.max(MIN_DIVISIONS, parsed));
+      }
+
+      // Generate configurable precision tick marks & subtle radial division guides
+      function buildDialTicks(count = state.divisions) {
+        const divisions = clampDivisions(count);
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const tickFrag = document.createDocumentFragment();
+        const guideFrag = document.createDocumentFragment();
+        const cutFrag = document.createDocumentFragment();
+
+        el.dialTicks.innerHTML = '';
+        el.dialSectorGuides.innerHTML = '';
+        el.dialArcCuts.innerHTML = '';
+
+        const showFullGuides = divisions <= 12;
+        const showRimGuides = divisions > 12 && divisions <= 24;
+        const cutWidth = divisions <= 12 ? 2.2 : divisions <= 30 ? 1.6 : divisions <= 60 ? 1.2 : 0.85;
+
+        for (let i = 0; i < divisions; i++) {
+          const deg = (i * 360) / divisions;
+          const rad = (deg - 90) * (Math.PI / 180);
+          const isZero = i === 0;
+          const isQuarter = (i * 4) % divisions === 0;
+          const isMajor =
+            divisions <= 12 ||
+            isQuarter ||
+            (divisions % 12 === 0 && i % (divisions / 12) === 0) ||
+            (divisions >= 20 && divisions % 5 === 0 && i % 5 === 0);
+
+          const rInner = isZero || isQuarter ? 141 : isMajor ? 144 : 148;
+          const rOuter = isZero || isQuarter ? 156 : isMajor ? 154 : 153;
+
+          const x1 = CX + rInner * Math.cos(rad);
+          const y1 = CY + rInner * Math.sin(rad);
+          const x2 = CX + rOuter * Math.cos(rad);
+          const y2 = CY + rOuter * Math.sin(rad);
+
+          const line = document.createElementNS(svgNS, 'line');
+          line.setAttribute('x1', x1.toFixed(2));
+          line.setAttribute('y1', y1.toFixed(2));
+          line.setAttribute('x2', x2.toFixed(2));
+          line.setAttribute('y2', y2.toFixed(2));
+
+          if (isZero) {
+            // Exact 0° mark (covered cleanly by top triangle marker)
+            line.setAttribute('stroke', 'var(--primary)');
+            line.setAttribute('stroke-width', '2.5');
+          } else if (isQuarter) {
+            line.setAttribute('stroke', 'var(--foreground)');
+            line.setAttribute('stroke-width', divisions > 80 ? '1.8' : '2.2');
+          } else if (isMajor) {
+            line.setAttribute('stroke', divisions <= 12 ? 'var(--foreground)' : 'var(--muted-foreground)');
+            line.setAttribute('stroke-width', divisions <= 12 ? '2' : divisions > 80 ? '1.25' : '1.6');
+          } else {
+            line.setAttribute('stroke', 'var(--border)');
+            line.setAttribute('stroke-width', divisions > 80 ? '0.8' : '1.05');
+          }
+
+          line.setAttribute('stroke-linecap', 'round');
+          tickFrag.appendChild(line);
+
+          // Crisp outer-ring segment cut line slicing the outer progress band into N equal cells
+          const cx1 = CX + 122.4 * Math.cos(rad);
+          const cy1 = CY + 122.4 * Math.sin(rad);
+          const cx2 = CX + 137.6 * Math.cos(rad);
+          const cy2 = CY + 137.6 * Math.sin(rad);
+
+          const cut = document.createElementNS(svgNS, 'line');
+          cut.setAttribute('x1', cx1.toFixed(2));
+          cut.setAttribute('y1', cy1.toFixed(2));
+          cut.setAttribute('x2', cx2.toFixed(2));
+          cut.setAttribute('y2', cy2.toFixed(2));
+          cut.setAttribute('stroke', 'var(--card)');
+          cut.setAttribute('stroke-opacity', isZero ? '0.95' : '0.82');
+          cut.setAttribute('stroke-width', isZero ? String(Math.max(2, cutWidth)) : String(cutWidth));
+          cutFrag.appendChild(cut);
+
+          // Optional subtle radial division guide lines inside dial plate
+          if (!isZero && (showFullGuides || showRimGuides)) {
+            const gInner = showFullGuides ? 12 : 108;
+            const gOuter = WEDGE_RADIUS;
+            const gx1 = CX + gInner * Math.cos(rad);
+            const gy1 = CY + gInner * Math.sin(rad);
+            const gx2 = CX + gOuter * Math.cos(rad);
+            const gy2 = CY + gOuter * Math.sin(rad);
+
+            const guide = document.createElementNS(svgNS, 'line');
+            guide.setAttribute('x1', gx1.toFixed(2));
+            guide.setAttribute('y1', gy1.toFixed(2));
+            guide.setAttribute('x2', gx2.toFixed(2));
+            guide.setAttribute('y2', gy2.toFixed(2));
+            guide.setAttribute('stroke', isQuarter ? 'var(--muted-foreground)' : 'var(--card-border)');
+            guide.setAttribute('stroke-opacity', showFullGuides ? (isQuarter ? '0.45' : '0.35') : '0.5');
+            guide.setAttribute('stroke-width', isQuarter ? '1' : '0.85');
+            guideFrag.appendChild(guide);
+          }
+        }
+
+        el.dialSectorGuides.appendChild(guideFrag);
+        el.dialArcCuts.appendChild(cutFrag);
+        el.dialTicks.appendChild(tickFrag);
+      }
+
+      function formatDurationPerDivision(ms) {
+        if (ms <= 0) return '0 秒';
+        if (ms < 1000) return `${Math.round(ms)} 毫秒`;
+        if (ms < 60000) {
+          const sec = ms / 1000;
+          const decimals = Math.abs(sec - Math.round(sec)) < 0.005 ? 0 : Math.abs(sec * 10 - Math.round(sec * 10)) < 0.05 ? 1 : 2;
+          return `${sec.toFixed(decimals)} 秒`;
+        }
+        if (ms < 3600000) {
+          const m = Math.floor(ms / 60000);
+          const s = Math.round((ms % 60000) / 1000);
+          return s === 0 ? `${m} 分` : `${m} 分 ${s} 秒`;
+        }
+        return `${(ms / 3600000).toFixed(1)} 小時`;
+      }
+
+      function updateDivisionsInfo() {
+        const degPerDiv = 360 / state.divisions;
+        const degStr = Math.abs(degPerDiv - Math.round(degPerDiv)) < 0.005
+          ? `${Math.round(degPerDiv)}°`
+          : `${degPerDiv.toFixed(1)}°`;
+        const perDivMs = state.totalMs > 0 ? state.totalMs / state.divisions : 0;
+        el.divisionsInfo.textContent = state.totalMs > 0
+          ? `每格 ${degStr} · ${formatDurationPerDivision(perDivMs)}`
+          : `每格 ${degStr}`;
+      }
+
+      // Utilities
+      function pad2(n) {
+        return String(Math.floor(n)).padStart(2, '0');
+      }
+
+      function pad3(n) {
+        return String(Math.floor(n)).padStart(3, '0');
+      }
+
+      function splitTime(ms) {
+        const clamped = Math.max(0, Math.round(ms));
+        const hh = Math.floor(clamped / 3600000);
+        const mm = Math.floor((clamped % 3600000) / 60000);
+        const ss = Math.floor((clamped % 60000) / 1000);
+        const remMs = clamped % 1000;
+        return { hh, mm, ss, ms: remMs };
+      }
+
+      function formatFull(ms) {
+        const t = splitTime(ms);
+        return `${pad2(t.hh)}:${pad2(t.mm)}:${pad2(t.ss)}:${pad3(t.ms)}`;
+      }
+
+      function formatCompactForTitle(ms) {
+        const t = splitTime(ms);
+        if (t.hh > 0) return `${pad2(t.hh)}:${pad2(t.mm)}:${pad2(t.ss)}`;
+        return `${pad2(t.mm)}:${pad2(t.ss)}`;
+      }
+
+      // Persistence (safe inside sandboxed iframe)
+      function loadPrefs() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const data = JSON.parse(raw);
+          if (typeof data.totalMs === 'number' && data.totalMs > 0 && data.totalMs <= MAX_TOTAL_MS) {
+            state.totalMs = Math.round(data.totalMs);
+            state.remainingMs = state.totalMs;
+          }
+          if (data.mode === 'digital' || data.mode === 'dial') {
+            state.mode = data.mode;
+          }
+          if (data.timeDisplay === 'remaining' || data.timeDisplay === 'elapsed') {
+            state.timeDisplay = data.timeDisplay;
+          }
+          if (data.direction === 'cw' || data.direction === 'ccw') {
+            state.direction = data.direction;
+          }
+          if (typeof data.divisions === 'number') {
+            state.divisions = clampDivisions(data.divisions);
+          }
+          if (typeof data.soundEnabled === 'boolean') {
+            state.soundEnabled = data.soundEnabled;
+          }
+        } catch (_) {
+          // Ignore storage restrictions
+        }
+      }
+
+      function savePrefs() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            totalMs: state.totalMs,
+            mode: state.mode,
+            timeDisplay: state.timeDisplay,
+            direction: state.direction,
+            divisions: state.divisions,
+            soundEnabled: state.soundEnabled,
+          }));
+        } catch (_) {
+          // Ignore storage restrictions
+        }
+      }
+
+      // Web Audio completion chime (no external audio assets)
+      function ensureAudioCtx() {
+        if (!state.audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            state.audioCtx = new AudioContextClass();
+          }
+        }
+        if (state.audioCtx && state.audioCtx.state === 'suspended') {
+          state.audioCtx.resume().catch(() => {});
+        }
+      }
+
+      function playFinishChime() {
+        if (!state.soundEnabled) return;
+        try {
+          ensureAudioCtx();
+          if (!state.audioCtx) return;
+
+          const ctx = state.audioCtx;
+          const now = ctx.currentTime;
+          const notes = [880, 1174.66, 1318.51]; // A5, D6, E6 gentle bell sequence
+
+          notes.forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.16);
+
+            gain.gain.setValueAtTime(0.0001, now + idx * 0.16);
+            gain.gain.exponentialRampToValueAtTime(0.16, now + idx * 0.16 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.16 + 0.9);
+
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + idx * 0.16);
+            osc.stop(now + idx * 0.16 + 0.95);
+          });
+        } catch (_) {
+          // Audio playback unavailable
+        }
+      }
+
+      // SVG pie sector helper: clockwise from startDeg to endDeg (0° = 12 o'clock)
+      function polarToCartesian(cx, cy, r, angleDeg) {
+        const rad = (angleDeg - 90) * (Math.PI / 180);
+        return {
+          x: cx + r * Math.cos(rad),
+          y: cy + r * Math.sin(rad),
+        };
+      }
+
+      function describeWedgePath(startDeg, endDeg, r) {
+        const sweep = ((endDeg - startDeg) % 360 + 360) % 360;
+        if (sweep <= 0.001) return '';
+        const start = polarToCartesian(CX, CY, r, startDeg);
+        const end = polarToCartesian(CX, CY, r, endDeg);
+        const largeArcFlag = sweep > 180 ? 1 : 0;
+        return [
+          `M ${CX} ${CY}`,
+          `L ${start.x.toFixed(3)} ${start.y.toFixed(3)}`,
+          `A ${r} ${r} 0 ${largeArcFlag} 1 ${end.x.toFixed(3)} ${end.y.toFixed(3)}`,
+          'Z',
+        ].join(' ');
+      }
+
+      // Accent color selection based on remaining ratio & status
+      function getAccentVar() {
+        if (state.status === 'finished') return 'var(--error)';
+        if (state.totalMs > 0) {
+          const warnThreshold = Math.min(10000, Math.max(1000, state.totalMs * 0.2));
+          if (state.status !== 'idle' && state.remainingMs <= warnThreshold && state.remainingMs > 0) {
+            return 'var(--warning)';
+          }
+        }
+        return 'var(--primary)';
+      }
+
+      // Show/clear inline notice
+      function showNotice(msg) {
+        if (!msg) {
+          el.noticeText.textContent = '';
+          el.noticeText.classList.add('hidden');
+        } else {
+          el.noticeText.textContent = msg;
+          el.noticeText.classList.remove('hidden');
+        }
+      }
+
+      // Render timer displays (high frequency safe — no layout thrash)
+      function renderTime() {
+        const clampedMs = Math.max(0, Math.min(state.totalMs, state.remainingMs));
+        const elapsedMs = Math.max(0, state.totalMs - clampedMs);
+        const fraction = state.totalMs > 0 ? clampedMs / state.totalMs : 0;
+        const elapsedFraction = 1 - fraction;
+        const isElapsed = state.timeDisplay === 'elapsed';
+
+        const shownMs = isElapsed ? elapsedMs : clampedMs;
+        const altMs = isElapsed ? clampedMs : elapsedMs;
+        const shownFraction = isElapsed ? elapsedFraction : fraction;
+
+        const t = splitTime(shownMs);
+        const accent = getAccentVar();
+
+        // Digital Mode hh:mm:ss:ms
+        el.digHh.textContent = pad2(t.hh);
+        el.digMm.textContent = pad2(t.mm);
+        el.digSs.textContent = pad2(t.ss);
+        el.digMs.textContent = pad3(t.ms);
+        el.digMs.style.color = accent;
+
+        el.linearProgress.style.width = `${(shownFraction * 100).toFixed(3)}%`;
+        el.linearProgress.style.backgroundColor = accent;
+        el.digitalPctLabel.textContent = isElapsed ? '已計時' : '剩餘';
+        el.digitalPct.textContent = `${(shownFraction * 100).toFixed(1)}%`;
+        el.digitalAltLabel.textContent = isElapsed ? '剩餘' : '已計時';
+        el.digitalAltTime.textContent = formatFull(altMs);
+
+        // Dial Mode readout
+        el.dialHms.textContent = `${pad2(t.hh)}:${pad2(t.mm)}:${pad2(t.ss)}`;
+        el.dialMs.textContent = `:${pad3(t.ms)}`;
+        el.dialMs.style.color = accent;
+        el.dialPctLabel.textContent = isElapsed ? '已計時' : '剩餘';
+        el.dialPct.textContent = `${(shownFraction * 100).toFixed(1)}%`;
+        el.dialAltLabel.textContent = isElapsed ? '剩餘' : '已計時';
+        el.dialAltTime.textContent = formatCompactForTitle(altMs);
+
+        // Exact pointer angle (start = 0° AND finish = 0° strictly!)
+        let angleDeg = 0;
+        if (fraction <= 0 || fraction >= 1) {
+          angleDeg = 0;
+        } else if (state.direction === 'cw') {
+          angleDeg = elapsedFraction * 360;
+        } else {
+          angleDeg = fraction * 360;
+        }
+
+        // Normalize visual angle display strictly into [0, 360)
+        const displayAngle = ((angleDeg % 360) + 360) % 360;
+        const formattedAngle = displayAngle >= 359.95 || displayAngle < 0.05 ? '0.0°' : `${displayAngle.toFixed(1)}°`;
+        el.dialAngle.textContent = formattedAngle;
+
+        // Rotate needle precisely around center (200, 200)
+        el.dialPointer.setAttribute('transform', `rotate(${angleDeg.toFixed(4)} ${CX} ${CY})`);
+        el.pointerTip.setAttribute('fill', accent);
+        el.centerDot.setAttribute('fill', accent);
+        el.zeroMarker.setAttribute('fill', accent);
+
+        // Outer progress arc & inner pie wedge (matches either remaining or elapsed time!)
+        el.remainingArc.setAttribute('stroke', accent);
+        const startAtZero =
+          (state.direction === 'cw' && isElapsed) ||
+          (state.direction === 'ccw' && !isElapsed);
+
+        if (shownFraction <= 0.00001) {
+          el.remainingArc.setAttribute('stroke-dasharray', `0 ${CIRCUMFERENCE}`);
+          el.remainingArc.setAttribute('stroke-dashoffset', '0');
+          el.remainingWedgeFull.classList.add('hidden');
+          el.remainingWedgePath.classList.add('hidden');
+        } else if (shownFraction >= 0.99999) {
+          el.remainingArc.setAttribute('stroke-dasharray', `${CIRCUMFERENCE} 0`);
+          el.remainingArc.setAttribute('stroke-dashoffset', '0');
+          el.remainingWedgeFull.classList.remove('hidden');
+          el.remainingWedgeFull.setAttribute('fill', accent);
+          el.remainingWedgePath.classList.add('hidden');
+        } else {
+          const len = shownFraction * CIRCUMFERENCE;
+          const offset = startAtZero ? 0 : -((1 - shownFraction) * CIRCUMFERENCE);
+          el.remainingArc.setAttribute('stroke-dasharray', `${len.toFixed(3)} ${CIRCUMFERENCE.toFixed(3)}`);
+          el.remainingArc.setAttribute('stroke-dashoffset', offset.toFixed(3));
+
+          el.remainingWedgeFull.classList.add('hidden');
+          el.remainingWedgePath.classList.remove('hidden');
+          el.remainingWedgePath.setAttribute('fill', accent);
+          const d = startAtZero
+            ? describeWedgePath(0, angleDeg, WEDGE_RADIUS)
+            : describeWedgePath(angleDeg, 360, WEDGE_RADIUS);
+          el.remainingWedgePath.setAttribute('d', d);
+        }
+
+        // Update browser tab title
+        if (state.status === 'running') {
+          const prefix = isElapsed ? '+' : '';
+          document.title = `${prefix}${formatCompactForTitle(shownMs)} · 倒數計時器`;
+        } else if (state.status === 'finished') {
+          document.title = '時間到！· 倒數計時器';
+        } else {
+          document.title = '倒數計時器';
+        }
+      }
+
+      // Sync UI chrome (mode, metric toggle, direction, divisions, buttons, inputs, status badge)
+      function renderUI() {
+        // Mode tabs
+        const isDigital = state.mode === 'digital';
+        el.modeDigitalBtn.setAttribute('aria-selected', String(isDigital));
+        el.modeDialBtn.setAttribute('aria-selected', String(!isDigital));
+        el.panelDigital.classList.toggle('hidden', !isDigital);
+        el.panelDial.classList.toggle('hidden', isDigital);
+
+        // Remaining / Elapsed toggle
+        const isElapsed = state.timeDisplay === 'elapsed';
+        el.metricRemainingBtn.setAttribute('aria-pressed', String(!isElapsed));
+        el.metricElapsedBtn.setAttribute('aria-pressed', String(isElapsed));
+
+        const hintText = isElapsed ? '顯示：已計時時間（點擊切換）' : '顯示：剩餘時間（點擊切換）';
+        const ariaHint = isElapsed ? '已計時時間，點擊切換為剩餘時間' : '剩餘時間，點擊切換為已計時時間';
+        el.digitalMetricHint.textContent = hintText;
+        el.dialMetricHint.textContent = hintText;
+        el.digitalDisplay.setAttribute('aria-label', ariaHint);
+        el.dialRemaining.setAttribute('aria-label', ariaHint);
+
+        // Direction toggle
+        el.dirCwBtn.setAttribute('aria-pressed', String(state.direction === 'cw'));
+        el.dirCcwBtn.setAttribute('aria-pressed', String(state.direction === 'ccw'));
+
+        // Divisions controls
+        if (document.activeElement !== el.inputDivisions) {
+          el.inputDivisions.value = String(state.divisions);
+        }
+        el.divDecBtn.disabled = state.divisions <= MIN_DIVISIONS;
+        el.divIncBtn.disabled = state.divisions >= MAX_DIVISIONS;
+        el.divChips.forEach((chip) => {
+          const val = Number(chip.dataset.divisions);
+          chip.classList.toggle('div-chip-active', val === state.divisions);
+        });
+        updateDivisionsInfo();
+
+        // Sound toggle
+        el.soundToggle.setAttribute('aria-pressed', String(state.soundEnabled));
+        el.soundToggle.title = state.soundEnabled ? '提示音效：開啟' : '提示音效：靜音';
+        el.soundOnIcon.classList.toggle('hidden', !state.soundEnabled);
+        el.soundOffIcon.classList.toggle('hidden', state.soundEnabled);
+
+        // Status badge & transport button
+        const isRunning = state.status === 'running';
+        const isFinished = state.status === 'finished';
+        const isPaused = state.status === 'paused';
+
+        el.playIcon.classList.toggle('hidden', isRunning);
+        el.pauseIcon.classList.toggle('hidden', !isRunning);
+
+        if (isRunning) {
+          el.startPauseLabel.textContent = '暫停';
+          el.statusText.textContent = '倒數中';
+          el.statusDot.style.backgroundColor = 'var(--primary)';
+          el.statusBadge.style.color = 'var(--foreground)';
+        } else if (isPaused) {
+          el.startPauseLabel.textContent = '繼續';
+          el.statusText.textContent = '已暫停';
+          el.statusDot.style.backgroundColor = 'var(--warning)';
+          el.statusBadge.style.color = 'var(--foreground)';
+        } else if (isFinished) {
+          el.startPauseLabel.textContent = '再來一次';
+          el.statusText.textContent = '時間到';
+          el.statusDot.style.backgroundColor = 'var(--error)';
+          el.statusBadge.style.color = 'var(--error)';
+        } else {
+          el.startPauseLabel.textContent = '開始';
+          el.statusText.textContent = '待機中';
+          el.statusDot.style.backgroundColor = 'var(--muted-foreground)';
+          el.statusBadge.style.color = 'var(--muted-foreground)';
+        }
+
+        // Finish animations
+        el.finishPulseRing.classList.toggle('hidden', !isFinished);
+        el.finishPulseRing.classList.toggle('finish-ring-animate', isFinished);
+        el.digitalDisplay.classList.toggle('finished-blink', isFinished);
+        el.dialRemaining.classList.toggle('finished-blink', isFinished);
+
+        // Disable inputs while running
+        [el.inputHh, el.inputMm, el.inputSs, el.inputMs].forEach((inp) => {
+          inp.disabled = isRunning;
+        });
+        el.settingLockHint.classList.toggle('hidden', !isRunning);
+        el.settingShortcutHint.classList.toggle('sm:inline', !isRunning);
+
+        // Disable reset when already full & idle
+        el.resetBtn.disabled = state.status === 'idle' && state.remainingMs === state.totalMs;
+
+        // Highlight active preset
+        el.presetBtns.forEach((btn) => {
+          const val = Number(btn.dataset.preset);
+          btn.classList.toggle('preset-active', val === state.totalMs);
+        });
+      }
+
+      // Sync input fields from totalMs
+      function syncInputsFromTotal() {
+        const t = splitTime(state.totalMs);
+        el.inputHh.value = pad2(t.hh);
+        el.inputMm.value = pad2(t.mm);
+        el.inputSs.value = pad2(t.ss);
+        el.inputMs.value = pad3(t.ms);
+      }
+
+      // Read & normalize input fields into totalMs (with automatic carry!)
+      function applyInputs(formatFields = true) {
+        const hh = Math.max(0, parseInt(el.inputHh.value, 10) || 0);
+        const mm = Math.max(0, parseInt(el.inputMm.value, 10) || 0);
+        const ss = Math.max(0, parseInt(el.inputSs.value, 10) || 0);
+        const ms = Math.max(0, parseInt(el.inputMs.value, 10) || 0);
+
+        const rawTotal = hh * 3600000 + mm * 60000 + ss * 1000 + ms;
+        const clampedTotal = Math.min(MAX_TOTAL_MS, rawTotal);
+
+        state.totalMs = clampedTotal;
+        state.remainingMs = clampedTotal;
+        state.status = 'idle';
+        cancelLoop();
+        savePrefs();
+
+        if (formatFields) {
+          syncInputsFromTotal();
+        }
+        showNotice(clampedTotal === 0 ? '請設定大於 0 的倒數時間' : '');
+        renderUI();
+        renderTime();
+      }
+
+      // Animation loop driven by performance.now() for zero drift
+      function cancelLoop() {
+        if (state.rafId !== null) {
+          cancelAnimationFrame(state.rafId);
+          state.rafId = null;
+        }
+      }
+
+      function tick() {
+        if (state.status !== 'running') return;
+        const left = state.endTimestamp - performance.now();
+
+        if (left <= 0) {
+          state.remainingMs = 0;
+          state.status = 'finished';
+          cancelLoop();
+          renderUI();
+          renderTime();
+          playFinishChime();
+          return;
+        }
+
+        state.remainingMs = left;
+        renderTime();
+        state.rafId = requestAnimationFrame(tick);
+      }
+
+      // Actions
+      function startTimer() {
+        ensureAudioCtx();
+
+        if (state.status === 'finished') {
+          state.remainingMs = state.totalMs;
+        }
+
+        if (state.totalMs <= 0) {
+          showNotice('請先設定大於 0 的倒數時間');
+          return;
+        }
+
+        if (state.remainingMs <= 0) {
+          state.remainingMs = state.totalMs;
+        }
+
+        showNotice('');
+        state.status = 'running';
+        state.endTimestamp = performance.now() + state.remainingMs;
+        renderUI();
+        renderTime();
+        cancelLoop();
+        state.rafId = requestAnimationFrame(tick);
+      }
+
+      function pauseTimer() {
+        if (state.status !== 'running') return;
+        state.remainingMs = Math.max(0, state.endTimestamp - performance.now());
+        state.status = 'paused';
+        cancelLoop();
+        renderUI();
+        renderTime();
+      }
+
+      function toggleStartPause() {
+        if (state.status === 'running') {
+          pauseTimer();
+        } else {
+          startTimer();
+        }
+      }
+
+      function resetTimer() {
+        cancelLoop();
+        state.status = 'idle';
+        state.remainingMs = state.totalMs;
+        showNotice('');
+        renderUI();
+        renderTime();
+      }
+
+      function setMode(nextMode) {
+        if (state.mode === nextMode) return;
+        state.mode = nextMode;
+        savePrefs();
+        renderUI();
+        renderTime();
+      }
+
+      function triggerReadoutPop() {
+        [el.digitalDisplay, el.dialRemaining].forEach((node) => {
+          node.classList.remove('readout-swap');
+          void node.offsetWidth;
+          node.classList.add('readout-swap');
+        });
+      }
+
+      function setTimeDisplay(nextDisplay) {
+        if (state.timeDisplay === nextDisplay) return;
+        state.timeDisplay = nextDisplay;
+        savePrefs();
+        renderUI();
+        renderTime();
+        triggerReadoutPop();
+      }
+
+      function toggleTimeDisplay() {
+        setTimeDisplay(state.timeDisplay === 'remaining' ? 'elapsed' : 'remaining');
+      }
+
+      function setDirection(nextDir) {
+        if (state.direction === nextDir) return;
+        state.direction = nextDir;
+        savePrefs();
+        renderUI();
+        renderTime();
+      }
+
+      function setDivisions(nextCount, formatInput = true) {
+        const clamped = clampDivisions(nextCount);
+        state.divisions = clamped;
+        if (formatInput) {
+          el.inputDivisions.value = String(clamped);
+        }
+        buildDialTicks(clamped);
+        savePrefs();
+        renderUI();
+      }
+
+      function setPreset(ms) {
+        cancelLoop();
+        state.totalMs = ms;
+        state.remainingMs = ms;
+        state.status = 'idle';
+        showNotice('');
+        syncInputsFromTotal();
+        savePrefs();
+        renderUI();
+        renderTime();
+      }
+
+      // Event bindings
+      el.modeDigitalBtn.addEventListener('click', () => setMode('digital'));
+      el.modeDialBtn.addEventListener('click', () => setMode('dial'));
+
+      el.metricRemainingBtn.addEventListener('click', () => setTimeDisplay('remaining'));
+      el.metricElapsedBtn.addEventListener('click', () => setTimeDisplay('elapsed'));
+
+      // Direct click / Enter on either time readout toggles remaining vs elapsed
+      [el.digitalDisplay, el.dialRemaining].forEach((node) => {
+        node.addEventListener('click', toggleTimeDisplay);
+        node.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.code === 'Space') {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleTimeDisplay();
+          }
+        });
+      });
+
+      el.dirCwBtn.addEventListener('click', () => setDirection('cw'));
+      el.dirCcwBtn.addEventListener('click', () => setDirection('ccw'));
+
+      el.divDecBtn.addEventListener('click', () => setDivisions(state.divisions - 1));
+      el.divIncBtn.addEventListener('click', () => setDivisions(state.divisions + 1));
+
+      el.inputDivisions.addEventListener('focus', () => el.inputDivisions.select());
+      el.inputDivisions.addEventListener('input', () => {
+        const raw = parseInt(el.inputDivisions.value, 10);
+        if (Number.isFinite(raw) && raw >= MIN_DIVISIONS && raw <= MAX_DIVISIONS) {
+          setDivisions(raw, false);
+        }
+      });
+      el.inputDivisions.addEventListener('change', () => setDivisions(el.inputDivisions.value, true));
+      el.inputDivisions.addEventListener('blur', () => setDivisions(el.inputDivisions.value, true));
+
+      el.divChips.forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const val = Number(chip.dataset.divisions);
+          if (val >= MIN_DIVISIONS && val <= MAX_DIVISIONS) setDivisions(val, true);
+        });
+      });
+
+      el.startPauseBtn.addEventListener('click', toggleStartPause);
+      el.resetBtn.addEventListener('click', resetTimer);
+
+      el.soundToggle.addEventListener('click', () => {
+        state.soundEnabled = !state.soundEnabled;
+        if (state.soundEnabled) ensureAudioCtx();
+        savePrefs();
+        renderUI();
+      });
+
+      [el.inputHh, el.inputMm, el.inputSs, el.inputMs].forEach((inp) => {
+        inp.addEventListener('focus', () => inp.select());
+        inp.addEventListener('input', () => {
+          if (state.status === 'running') return;
+          applyInputs(false);
+        });
+        inp.addEventListener('change', () => {
+          if (state.status === 'running') return;
+          applyInputs(true);
+        });
+        inp.addEventListener('blur', () => {
+          if (state.status === 'running') return;
+          applyInputs(true);
+        });
+      });
+
+      el.presetBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = Number(btn.dataset.preset);
+          if (val > 0) setPreset(val);
+        });
+      });
+
+      // Keyboard shortcuts (ignored when editing inputs or interacting with buttons)
+      window.addEventListener('keydown', (e) => {
+        const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
+        if (tag === 'input' || tag === 'textarea') {
+          if (e.key === 'Enter') {
+            e.target.blur();
+            if (e.target !== el.inputDivisions) {
+              startTimer();
+            }
+          }
+          return;
+        }
+
+        if (e.code === 'Space' && tag !== 'button') {
+          e.preventDefault();
+          toggleStartPause();
+        } else if (e.key === 'r' || e.key === 'R') {
+          resetTimer();
+        } else if (e.key === 't' || e.key === 'T') {
+          toggleTimeDisplay();
+        } else if (e.key === '1') {
+          setMode('digital');
+        } else if (e.key === '2') {
+          setMode('dial');
+        }
+      });
+
+      // Initialize (load saved preferences before building ticks)
+      loadPrefs();
+      buildDialTicks(state.divisions);
+      syncInputsFromTotal();
+      renderUI();
+      renderTime();
+    })();
+  </script>
+</body>
+</html>
