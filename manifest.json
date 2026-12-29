@@ -1,0 +1,12 @@
+{
+  "background_color": "#ffffff",
+  "description": "精準倒數計時器，支援 hh:mm:ss:ms 數位顯示與 0° 起終點對齊的圓形指針倒數模式。",
+  "dir": "ltr",
+  "display": "standalone",
+  "name": "CountdownTimer",
+  "orientation": "any",
+  "scope": "/",
+  "short_name": "CountdownTimer",
+  "start_url": "/",
+  "theme_color": "#f5f7fa"
+}
